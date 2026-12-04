@@ -1,0 +1,49 @@
+# CI for Brain Tumor Detector v2: on every push, rebuild the split, run the tests,
+# then build the Docker image and check that the API answers /health.
+name: v2-ci
+
+on:
+  push:
+    paths: ["v2/**", "model/cropped/**", ".github/workflows/v2-ci.yml"]
+  pull_request:
+    paths: ["v2/**", "model/cropped/**", ".github/workflows/v2-ci.yml"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: v2/requirements.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Rebuild leak-free split (must match the committed one)
+        run: |
+          python scripts/prepare_data.py
+          git diff --exit-code data/splits.csv
+      - name: Run tests
+        run: pytest -q
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t brain-tumor-api v2
+      - name: Smoke test the container
+        run: |
+          docker run -d -p 8080:8080 --name api brain-tumor-api
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8080/health && exit 0
+            sleep 2
+          done
+          docker logs api
+          exit 1

@@ -1,0 +1,28 @@
+{
+  "model_version": "2.0.0+e86875d7",
+  "mlflow_run_id": "e86875d74cdd45b6a1609dabcd8c1924",
+  "arch": "augmented",
+  "trained_at": "2026-12-04 18:14",
+  "input": "50x50 RGB, pixels scaled to [0,1], brain-cropped (see brainmri/preprocess.py)",
+  "threshold": 0.589,
+  "threshold_rule": "highest threshold with validation recall >= 0.9",
+  "data": {
+    "train": 1608,
+    "val": 347,
+    "test": 347,
+    "split": "group-aware: near-duplicate scans never cross splits"
+  },
+  "test_metrics": {
+    "accuracy": 0.9539,
+    "precision": 0.9868,
+    "recall_sensitivity": 0.9146,
+    "specificity": 0.9891,
+    "f1": 0.9494,
+    "roc_auc": 0.9785,
+    "tp": 150,
+    "tn": 181,
+    "fp": 2,
+    "fn": 14
+  },
+  "intended_use": "Portfolio / education demo. Not a medical device; never use for diagnosis."
+}

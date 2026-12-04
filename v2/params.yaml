@@ -1,0 +1,29 @@
+# Central configuration for Brain Tumor Detector v2.
+# Change values here instead of editing code; every training run logs them to MLflow.
+
+data:
+  source_dir: ../model/cropped        # v1's cropped MRI images (folders: yes/ no/)
+  splits_file: data/splits.csv        # written by scripts/prepare_data.py
+  near_duplicate_hamming: 6           # perceptual-hash distance that counts as "same scan"
+  test_fraction: 0.15
+  val_fraction: 0.15
+  seed: 42
+
+image:
+  model_size: 50                      # model input is 50x50x3 (same as v1)
+  crop_canvas: 128                    # raw uploads are resized to 128 before cropping (as v1)
+
+train:
+  arch: baseline                      # baseline (v1 architecture) | augmented
+  epochs: 60
+  batch_size: 32
+  learning_rate: 0.001
+  patience: 10
+  threshold: auto                     # "auto" = pick on the VALIDATION set to reach target_recall,
+                                      # or a fixed number such as 0.5
+  target_recall: 0.90                 # missing a tumor is worse than a false alarm
+
+mlflow:
+  tracking_uri: sqlite:///mlflow.db
+  experiment: brain-tumor-detector-v2
+  registered_model: brain-tumor-cnn

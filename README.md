@@ -4,6 +4,14 @@
 
 # Brain Tumor Detection System (CNN)
 
+> 🚀 **New: [v2 · MLOps edition](v2/README.md)**: leak-free evaluation, MLflow experiment tracking,
+> a FastAPI model API with Grad-CAM explanations, Docker, Cloud Run deployment, CI and drift monitoring.
+>
+> **Note on the v1 metrics below:** v2 found that the dataset contains many near-duplicate scans and that
+> v1's random split put copies of the same scan in both training and testing, so v1's 100% accuracy is
+> inflated. On a leak-free test set the same architecture scores **89.3%** accuracy (v2's model: **91.6%**,
+> ROC AUC 0.967). Details in [v2/README.md](v2/README.md).
+
 A beginner‑friendly, end‑to‑end Streamlit app for brain tumor classification from 2D MRI scans using a Convolutional Neural Network (CNN).
 
 <p align="center">

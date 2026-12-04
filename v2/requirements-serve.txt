@@ -1,0 +1,9 @@
+# Only what the API container needs (no training tools, CPU-only TensorFlow = smaller image).
+tensorflow-cpu==2.22.0
+opencv-python-headless==5.0.0.93
+numpy==2.5.5
+pyyaml==6.0.4
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+prometheus-client==0.26.0

@@ -1,0 +1,15 @@
+# Keep the image small: only params.yaml, brainmri/, api/ and the promoted model go in
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+mlruns/
+mlflow.db
+logs/
+data/
+tests/
+scripts/
+monitoring/
+artifacts/reference_stats.json
+artifacts/data_report.json
+*.md

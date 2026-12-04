@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# MLflow history is personal to each machine (rebuild with scripts/train.py)
+mlruns/
+mlflow.db
+# API prediction logs (monitoring input)
+logs/
+monitoring/drift_report.md
+cloud_logs.json

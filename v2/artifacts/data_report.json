@@ -1,0 +1,21 @@
+{
+  "images": 2307,
+  "groups": 841,
+  "duplicate_groups": 478,
+  "images_in_duplicate_groups": 1939,
+  "dropped_conflicting": 5,
+  "counts": {
+    "train": {
+      "no": 844,
+      "yes": 764
+    },
+    "val": {
+      "no": 183,
+      "yes": 164
+    },
+    "test": {
+      "no": 183,
+      "yes": 164
+    }
+  }
+}
