@@ -7,8 +7,9 @@ Docs:          http://localhost:8000/docs      Demo page:  http://localhost:8000
 Endpoints
   GET  /            demo web page (upload a scan, see the prediction + Grad-CAM)
   GET  /health      liveness check used by Docker / Cloud Run
-  GET  /model-info  the model card: version, threshold, honest test metrics
+  GET  /model-info  the model card: version, threshold, honest test metrics, input check
   POST /predict     upload an MRI image -> tumor probability, label, Grad-CAM heatmap
+                    (non-MRI images are rejected with HTTP 422, code "not_mri")
   GET  /metrics     Prometheus metrics (request counts, latency, prediction mix)
 
 Monitoring: every prediction writes one JSON line (no image data, for privacy) to
@@ -41,12 +42,14 @@ from pydantic import BaseModel  # noqa: E402
 
 from brainmri.config import MODEL_CARD, MODEL_PATH  # noqa: E402
 from brainmri.gradcam import gradcam_heatmap, overlay  # noqa: E402
+from brainmri.input_check import InputChecker  # noqa: E402
 from brainmri.preprocess import InvalidImageError, image_stats, prepare_upload  # noqa: E402
 
 STATIC = Path(__file__).parent / "static"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 DEFAULT_LOG = Path(__file__).resolve().parents[1] / "logs" / "predictions.jsonl"
 DISCLAIMER = "Research/education demo only. Not a medical device. Do not use for diagnosis."
+NOT_MRI_MESSAGE = "This doesn't look like a brain MRI slice, so no prediction was made."
 
 log = logging.getLogger("brain-api")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -74,17 +77,25 @@ async def lifespan(_: FastAPI):
     STATE["card"] = json.loads(MODEL_CARD.read_text()) if MODEL_CARD.exists() else {}
     STATE["threshold"] = float(STATE["card"].get("threshold", 0.5))
     STATE["version"] = STATE["card"].get("model_version", "unknown")
+    STATE["checker"] = InputChecker.load(STATE["model"])
     STATE["model"].predict(np.zeros((1, 50, 50, 3), dtype="float32"), verbose=0)  # warm-up
+    if STATE["checker"]:
+        STATE["checker"].check(np.zeros((1, 50, 50, 3), dtype="float32"))          # warm-up
     log.info(json.dumps({"event": "model_loaded", "model_version": STATE["version"],
-                         "threshold": STATE["threshold"]}))
+                         "threshold": STATE["threshold"],
+                         "input_check": STATE["checker"] is not None}))
+    if STATE["checker"] is None:
+        log.warning("artifacts/input_check.json not found: non-MRI images will NOT be rejected. "
+                    "Run scripts/calibrate_input_check.py")
     yield
     STATE.clear()
 
 
 app = FastAPI(
     title="Brain Tumor Detector v2",
-    version="2.0.0",
-    description="CNN classifier for 2D brain MRI slices with Grad-CAM explanations. " + DISCLAIMER,
+    version="2.1.0",
+    description="CNN classifier for 2D brain MRI slices with Grad-CAM explanations. "
+                "Images that don't look like brain MRIs are rejected before prediction. " + DISCLAIMER,
     lifespan=lifespan,
 )
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -126,12 +137,16 @@ def home():
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model_loaded": "model" in STATE, "model_version": STATE.get("version")}
+    return {"status": "ok", "model_loaded": "model" in STATE, "model_version": STATE.get("version"),
+            "input_check": STATE.get("checker") is not None}
 
 
 @app.get("/model-info")
 def model_info():
-    return STATE.get("card", {})
+    card = dict(STATE.get("card", {}))
+    if STATE.get("checker"):
+        card["input_check"] = STATE["checker"].summary()
+    return card
 
 
 @app.get("/metrics", include_in_schema=False)
@@ -139,7 +154,8 @@ def metrics():
     return PlainTextResponse(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
-@app.post("/predict", response_model=Prediction)
+@app.post("/predict", response_model=Prediction,
+          responses={422: {"description": "Not recognised as a brain MRI (detail.code = 'not_mri')"}})
 async def predict(file: UploadFile = File(..., description="Brain MRI slice (JPG or PNG)"),
                   explain: bool = Query(True, description="Include a Grad-CAM heatmap")):
     start = time.perf_counter()
@@ -155,6 +171,20 @@ async def predict(file: UploadFile = File(..., description="Brain MRI slice (JPG
     except InvalidImageError as exc:
         ERRORS.labels("invalid_image").inc()
         raise HTTPException(400, str(exc)) from exc
+
+    # Is it an MRI at all? The classifier can only say tumor / no tumor, so check first.
+    checker = STATE.get("checker")
+    if checker:
+        result = checker.check(x)
+        if not result.ok:
+            ERRORS.labels("not_mri").inc()
+            _log_prediction({
+                "event": "rejected_not_mri", "request_id": uuid.uuid4().hex[:12],
+                "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "model_version": STATE["version"], **result.scores,
+            })
+            raise HTTPException(422, detail={"code": "not_mri", "message": NOT_MRI_MESSAGE,
+                                             "reasons": result.reasons})
 
     model = STATE["model"]
     prob = float(model.predict(x, verbose=0)[0, 0])

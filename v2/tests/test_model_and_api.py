@@ -1,13 +1,16 @@
-"""Grad-CAM and the API, using the promoted model in artifacts/."""
+"""Grad-CAM, the input check and the API, using the promoted model in artifacts/."""
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
 from brainmri.config import MODEL_PATH
+from brainmri.input_check import INPUT_CHECK_PATH, colour_fraction, synthetic_non_mri
 from conftest import ROOT
 
 pytestmark = pytest.mark.skipif(not MODEL_PATH.exists(),
                                 reason="train a model first: python scripts/train.py --promote")
+needs_input_check = pytest.mark.skipif(not INPUT_CHECK_PATH.exists(),
+                                       reason="run python scripts/calibrate_input_check.py first")
 SAMPLES = ROOT / "api" / "static" / "samples"
 
 
@@ -42,6 +45,11 @@ def test_gradcam_logit_matches_model_output():
     assert np.allclose(1 / (1 + np.exp(-logit(model, x))), expected, atol=1e-5)
 
 
+def test_colour_fraction_is_zero_for_greyscale():
+    grey = np.repeat(np.random.default_rng(2).random((1, 50, 50, 1), dtype=np.float32), 3, axis=-1)
+    assert colour_fraction(grey)[0] == 0
+
+
 def test_health(client):
     body = client.get("/health").json()
     assert body["status"] == "ok" and body["model_loaded"]
@@ -59,6 +67,22 @@ def test_predict_samples(client, name, expected):
     body = r.json()
     assert body["label"] == expected
     assert 0 <= body["tumor_probability"] <= 1 and body["gradcam_image"]
+
+
+@needs_input_check
+@pytest.mark.parametrize("name", sorted(p.name for p in SAMPLES.glob("*.jpg")))
+def test_input_check_accepts_all_demo_samples(client, name):
+    r = client.post("/predict", files={"file": (name, (SAMPLES / name).read_bytes(), "image/jpeg")})
+    assert r.status_code == 200, r.json()
+
+
+@needs_input_check
+@pytest.mark.parametrize("name", ["timetable", "colourful shapes", "plain white"])
+def test_predict_rejects_non_mri(client, name):
+    r = client.post("/predict", files={"file": ("x.png", synthetic_non_mri()[name], "image/png")})
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert detail["code"] == "not_mri" and detail["reasons"]
 
 
 def test_predict_rejects_non_image(client):

@@ -21,7 +21,7 @@ RUN pip install --no-cache-dir -r requirements-serve.txt
 COPY params.yaml .
 COPY brainmri/ brainmri/
 COPY api/ api/
-COPY artifacts/model.keras artifacts/model_card.json artifacts/
+COPY artifacts/model.keras artifacts/model_card.json artifacts/input_check.json artifacts/
 
 # Run as a non-root user
 RUN useradd --create-home appuser && chown -R appuser /app

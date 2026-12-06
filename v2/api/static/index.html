@@ -7,7 +7,7 @@
   <meta name="description" content="CNN brain MRI classifier with Grad-CAM explanations, served with FastAPI." />
   <style>
     :root { --bg:#0a0e17; --card:#111827; --line:rgba(255,255,255,.1); --text:#e5e7eb;
-            --muted:#9ca3af; --accent:#5eead4; --warn:#f472b6; }
+            --muted:#9ca3af; --accent:#5eead4; --warn:#f472b6; --amber:#fbbf24; }
     * { box-sizing: border-box; }
     body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
            background:var(--bg); color:var(--text); line-height:1.5; }
@@ -25,7 +25,7 @@
                       cursor:pointer; color:var(--muted); font-size:.75rem; }
     .samples button:hover { border-color: var(--accent); }
     .samples img { width:64px; height:64px; object-fit:cover; border-radius:6px; display:block; }
-    .result { display:none; }
+    .result, .rejected { display:none; }
     .label { font-size:1.6rem; font-weight:700; }
     .label.tumor { color: var(--warn); } .label.no_tumor { color: var(--accent); }
     .bar { height:10px; background:rgba(255,255,255,.08); border-radius:6px; overflow:hidden; margin:8px 0 4px; position:relative; }
@@ -34,6 +34,8 @@
     .imgs { display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-top:16px; }
     .imgs figure { margin:0; } .imgs img { width:100%; border-radius:10px; display:block; }
     figcaption, .meta { color:var(--muted); font-size:.82rem; }
+    .rejected h2 { color: var(--amber); font-size:1.35rem; margin:0 0 6px; }
+    .rejected ul { margin:10px 0; padding-left:20px; color: var(--text); font-size:.92rem; }
     .metrics { display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; margin-top: 20px; }
     .metric { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
     .metric b { display:block; font-size:1.3rem; color: var(--accent); }
@@ -48,12 +50,13 @@
 <main>
   <h1>🧠 Brain Tumor Detector <span style="color:var(--accent)">v2</span></h1>
   <p class="sub">A CNN classifies a 2D brain MRI slice and Grad-CAM shows which regions drove the decision.
+     Images that don't look like brain MRIs are rejected first.
      Served by FastAPI · <a href="/docs">API docs</a> · <a href="/model-info">model card</a></p>
 
   <div class="grid">
     <section class="card">
       <div class="drop" id="drop">
-        <p><strong>Click or drop an MRI image</strong><br><span class="meta">JPG or PNG, max 5 MB</span></p>
+        <p><strong>Click or drop a brain MRI slice</strong><br><span class="meta">JPG or PNG, max 5 MB</span></p>
         <input type="file" id="file" accept="image/*" hidden />
       </div>
       <p class="meta" style="margin-top:16px">Or try a scan from the held-out test set:</p>
@@ -68,6 +71,12 @@
 
     <section class="card">
       <div id="placeholder" class="meta">The prediction and heatmap will appear here.</div>
+      <div class="rejected" id="rejected">
+        <h2>Not recognised as a brain MRI</h2>
+        <p class="meta" id="rejected-msg"></p>
+        <ul id="rejected-reasons"></ul>
+        <p class="meta">Upload an axial brain MRI slice (JPG or PNG), or try one of the sample scans.</p>
+      </div>
       <div class="result" id="result">
         <div class="label" id="label"></div>
         <div class="bar"><div id="fill"></div><span class="thr" id="thr"></span></div>
@@ -94,15 +103,36 @@
 const $ = (id) => document.getElementById(id);
 const drop = $("drop"), input = $("file");
 
+function show(panel) {
+  $("placeholder").style.display = panel === "placeholder" ? "block" : "none";
+  $("result").style.display = panel === "result" ? "block" : "none";
+  $("rejected").style.display = panel === "rejected" ? "block" : "none";
+}
+
+function showRejected(detail) {
+  $("rejected-msg").textContent = detail.message || "";
+  $("rejected-reasons").innerHTML = "";
+  (detail.reasons || []).forEach(r => {
+    const li = document.createElement("li");
+    li.textContent = r;
+    $("rejected-reasons").appendChild(li);
+  });
+  show("rejected");
+}
+
 async function predict(blob, name) {
   $("error").textContent = "";
   $("placeholder").textContent = "Analysing…";
+  show("placeholder");
   const form = new FormData();
   form.append("file", blob, name || "scan.jpg");
   try {
     const res = await fetch("/predict?explain=true", { method: "POST", body: form });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Request failed");
+    if (!res.ok) {
+      if (data.detail && data.detail.code === "not_mri") return showRejected(data.detail);
+      throw new Error(typeof data.detail === "string" ? data.detail : "Request failed");
+    }
     const pct = (data.tumor_probability * 100).toFixed(1);
     $("label").textContent = data.label === "tumor" ? "Tumor detected" : "No tumor detected";
     $("label").className = "label " + data.label;
@@ -112,16 +142,16 @@ async function predict(blob, name) {
     $("crop").src = "data:image/png;base64," + data.cropped_image;
     $("cam").src = "data:image/png;base64," + data.gradcam_image;
     $("meta").textContent = `model ${data.model_version} · ${data.latency_ms} ms · request ${data.request_id}`;
-    $("placeholder").style.display = "none";
-    $("result").style.display = "block";
+    show("result");
   } catch (err) {
-    $("placeholder").textContent = "";
+    $("placeholder").textContent = "The prediction and heatmap will appear here.";
+    show("placeholder");
     $("error").textContent = err.message;
   }
 }
 
 drop.addEventListener("click", () => input.click());
-input.addEventListener("change", () => input.files[0] && predict(input.files[0], input.files[0].name));
+input.addEventListener("change", () => { if (input.files[0]) predict(input.files[0], input.files[0].name); input.value = ""; });
 ["dragenter", "dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
 drop.addEventListener("drop", ev => ev.dataTransfer.files[0] && predict(ev.dataTransfer.files[0], ev.dataTransfer.files[0].name));
