@@ -97,7 +97,6 @@ drops from 44% to 33%, even though the true mix hasn't changed.
 
 ## Run it
 
-Step-by-step instructions for a Mac: **[SETUP_MAC.md](SETUP_MAC.md)**. Deployment: **[DEPLOY.md](DEPLOY.md)**.
 
 ```bash
 cd v2
